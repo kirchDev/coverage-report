@@ -43,7 +43,7 @@ The same commands run in CI — keep them green before you push.
 
 ## Branching & PRs
 
-1. **Don't push directly to `main` or `dev`.** Branch off `dev` and open the PR against `dev`; `dev` rolls up into `main`, and release-please releases from there.
+1. **Don't push directly to `main` or `dev`.** Branch off `dev` and open the PR against `dev`; `dev` rolls up into `main`, and bumpthis releases from there.
 2. **Conventional Commits required.** Commitlint enforces this on every commit. Examples:
    - `feat(parser): read cobertura reports`
    - `fix(diff): map renamed files onto their new line numbers`
