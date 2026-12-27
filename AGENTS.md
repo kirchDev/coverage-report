@@ -78,7 +78,7 @@ Two decisions that were the design risk, both now settled and both worth underst
 ## AI & skills
 
 - **`.claude/settings.json`** ships a baseline permission policy — see _Permission policy_ below for the rules it follows. `.claude/settings.local.json` (per-machine overrides, typically `enabledMcpjsonServers`) is gitignored.
-- **`.tituskirch-skills.json`** configures the [TitusKirch skills](https://github.com/TitusKirch/skills) (commit, PR, issue, release, docs …) per repo. It is the runtime **config**, not an installer. Regenerate/reconcile it with the `tituskirch-skills-config` skill.
+- The [TitusKirch skills](https://github.com/TitusKirch/skills) use their defaults. Use `update-tituskirch-skills` to reconcile `.tituskirch-skills.json`.
 - **Installing the skills.** The bundle is installed via the skills.sh CLI (`pnpm dlx skills add TitusKirch/skills`), not vendored into the repo. `pnpm skills:update` refreshes project-scoped skills tracked in `skills-lock.json` (only present once a repo actually installs project skills).
 
 ## Permission policy
@@ -113,19 +113,15 @@ codex execpolicy check --pretty --rules .codex/rules/default.rules -- git push -
 
 ## Branching model
 
-This repo runs a **`dev` integration branch**: branch off `dev`, PR into `dev`, roll `dev` up into `main`, and bumpthis releases from `main`. That is what most kirchDev repos run, and `.tituskirch-skills.json` (`pr.base: dev`) and `.github/dependabot.yml` (`target-branch: 'dev'`) both assume it.
+This repo runs a **`dev` integration branch**: branch off `dev`, PR into `dev`, roll `dev` up into `main`, and bumpthis releases from `main`. Dependabot also targets `dev`.
 
-> [!IMPORTANT]
-> This repo has the `dev` config but **no `dev` branch yet** — `git branch -a` shows only `main`. Create it before the first Dependabot run: with `target-branch: 'dev'` pointing at a branch that doesn't exist, Dependabot opens nothing at all. Going main-only (below) is a deliberate step too — leaving the config untouched is the one option that silently does nothing.
+`.github/workflows/promotion-pr.yml` opens and updates the rolling draft `dev` → `main` PR. Mark that PR ready and **merge it with a merge commit, never a squash**: squashing collapses the individual `feat:`/`fix:` commits into the PR's own `chore:` title, and bumpthis then cuts nothing.
 
-`.github/workflows/dev-pr.yml` opens and updates the rolling draft `dev` → `main` PR. Mark that PR ready and **merge it with a merge commit, never a squash**: squashing collapses the individual `feat:`/`fix:` commits into the PR's own `chore:` title, and bumpthis then cuts nothing.
-
-Going **main-only** is three edits, all of them removals:
+To use **main only**, remove the promotion workflow and the Dependabot target branch.
 
 ```bash
-rm .github/workflows/dev-pr.yml
+rm .github/workflows/promotion-pr.yml
 # .github/dependabot.yml    — drop both `target-branch: 'dev'` lines
-# .tituskirch-skills.json   — set `pr.base` to "main"
 ```
 
 `ci.yml` and `codeql.yml` list both `main` and `dev` in their `on: branches:` filters and neither edit touches them. A filter naming a branch that doesn't exist is a no-op, so it costs a main-only repo nothing — and without `dev` in `ci.yml`, PRs into `dev` (Dependabot's included) would run no CI at all.
