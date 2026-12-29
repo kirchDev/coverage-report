@@ -70,7 +70,7 @@ Two decisions that were the design risk, both now settled and both worth underst
 - **Husky hooks** (`.husky/pre-commit`, `.husky/commit-msg`) run `lint-staged` and `commitlint`. `lint-staged.config.js` excludes `README.md`, `CLAUDE.md`, and `AGENTS.md` (free-form prose), `pnpm-lock.yaml`, and `dist/` (generated). `oxlint --fix --deny-warnings` then `oxfmt` on JS/TS; `oxfmt` only on JSON/YAML/MD.
 - **Conventional Commits enforced** via `@commitlint/config-conventional`. Don't `--no-verify` unless explicitly asked.
 - **bumpthis** releases from `main`. Files: `bumpthis.toml`, `.github/workflows/release.yml`. The current version is the newest `v*` tag, and the release PR writes `package.json` and `CHANGELOG.md`. **`major-tag = true` is load-bearing:** people use this repo as `kirchDev/coverage-report@v0`, so every release has to move `v0`.
-- **`release.yml` also publishes to npm**, in two jobs after the bumpthis job, matching `envprism` and `forgemap`. `publish-release` runs when bumpthis actually cut a release, checks out the tag and publishes `--tag latest`; `publish-prerelease` runs on every push to `dev` and on every `main` push that is not a merged release PR, stamping `<version>-dev.<run>-<sha>` onto a throwaway `dev` dist-tag. Both use `pnpm publish --provenance` with npm Trusted Publishing (OIDC) — no `NPM_TOKEN` exists here. Their build step is **`pnpm build:npm`, not `pnpm build`**: the published artifact is `lib/`, while `pnpm build` writes the committed action bundle in `dist/` that `check:dist` gates. The trusted publisher is configured on the npm package, so the first publish has to happen by hand.
+- **`release.yml` also publishes to npm** on pushes to `main`. When bumpthis creates a release, `publish-release` publishes the tagged commit under `latest`. For pushes whose head commit message does not start with `chore: release`, `publish-prerelease` publishes the triggering commit under `dev-main`. Both jobs call `_publish-npm.yml` from `kirchDev/workflows`, which publishes in the `npm` environment. Keep `build-script: build:npm` on both jobs so `pnpm pack` includes the compiled `lib/` package. The reusable workflow runs `bumpthis publish npm` on that archive with provenance via npm Trusted Publishing (OIDC). No `NPM_TOKEN` is passed.
 - **Workflows** use `actions/checkout@v6`, `actions/setup-node@v6`, `pnpm/action-setup@v6`, `github/codeql-action/{init,analyze}@v4`. Keep these pinned to major versions; Dependabot bumps them monthly.
 - **CodeQL** scans `actions` + `javascript-typescript` with `security-extended,security-and-quality` queries, gated by path filters so non-code changes don't trigger it.
 - **Dependabot** groups all minor/patch updates per ecosystem into a single PR (`npm-minor-patch`, `actions-minor-patch`). Majors come as separate PRs.
@@ -78,7 +78,7 @@ Two decisions that were the design risk, both now settled and both worth underst
 ## AI & skills
 
 - **`.claude/settings.json`** ships a baseline permission policy — see _Permission policy_ below for the rules it follows. `.claude/settings.local.json` (per-machine overrides, typically `enabledMcpjsonServers`) is gitignored.
-- **`.tituskirch-skills.json`** configures the [TitusKirch skills](https://github.com/TitusKirch/skills) (commit, PR, issue, release, docs …) per repo. It is the runtime **config**, not an installer. Regenerate/reconcile it with the `tituskirch-skills-config` skill.
+- The [TitusKirch skills](https://github.com/TitusKirch/skills) use their defaults. Use `update-tituskirch-skills` to add repository preferences if needed.
 - **Installing the skills.** The bundle is installed via the skills.sh CLI (`pnpm dlx skills add TitusKirch/skills`), not vendored into the repo. `pnpm skills:update` refreshes project-scoped skills tracked in `skills-lock.json` (only present once a repo actually installs project skills).
 
 ## Permission policy
@@ -113,19 +113,15 @@ codex execpolicy check --pretty --rules .codex/rules/default.rules -- git push -
 
 ## Branching model
 
-This repo runs a **`dev` integration branch**: branch off `dev`, PR into `dev`, roll `dev` up into `main`, and bumpthis releases from `main`. That is what most kirchDev repos run, and `.tituskirch-skills.json` (`pr.base: dev`) and `.github/dependabot.yml` (`target-branch: 'dev'`) both assume it.
+This repo runs a **`dev` integration branch**: branch off `dev`, PR into `dev`, roll `dev` up into `main`, and bumpthis releases from `main`. Dependabot also targets `dev`.
 
-> [!IMPORTANT]
-> This repo has the `dev` config but **no `dev` branch yet** — `git branch -a` shows only `main`. Create it before the first Dependabot run: with `target-branch: 'dev'` pointing at a branch that doesn't exist, Dependabot opens nothing at all. Going main-only (below) is a deliberate step too — leaving the config untouched is the one option that silently does nothing.
+`.github/workflows/promotion-pr.yml` opens and updates the rolling draft `dev` → `main` PR. Mark that PR ready and **merge it with a merge commit, never a squash**: squashing collapses the individual `feat:`/`fix:` commits into the PR's own `chore:` title, and bumpthis then cuts nothing.
 
-`.github/workflows/dev-pr.yml` opens and updates the rolling draft `dev` → `main` PR. Mark that PR ready and **merge it with a merge commit, never a squash**: squashing collapses the individual `feat:`/`fix:` commits into the PR's own `chore:` title, and bumpthis then cuts nothing.
-
-Going **main-only** is three edits, all of them removals:
+To use **main only**, remove the promotion workflow and the Dependabot target branch.
 
 ```bash
-rm .github/workflows/dev-pr.yml
+rm .github/workflows/promotion-pr.yml
 # .github/dependabot.yml    — drop both `target-branch: 'dev'` lines
-# .tituskirch-skills.json   — set `pr.base` to "main"
 ```
 
 `ci.yml` and `codeql.yml` list both `main` and `dev` in their `on: branches:` filters and neither edit touches them. A filter naming a branch that doesn't exist is a no-op, so it costs a main-only repo nothing — and without `dev` in `ci.yml`, PRs into `dev` (Dependabot's included) would run no CI at all.
